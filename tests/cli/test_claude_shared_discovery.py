@@ -132,6 +132,13 @@ def test_claude_code_expands_env_vars_in_mcp_json(
         "EMPTY_FALLBACK": "from-default",
         "MISSING_NO_DEFAULT": "${UNSET_VAR}",
     }
+    # Discovery output must keep placeholders unexpanded so secrets never leak to stdout.
+    assert "secret-token" not in servers["stdio-srv"].transport_summary
+    assert "${SCRIPT_DIR}/server.py" in servers["stdio-srv"].transport_summary
+    assert (
+        servers["remote-srv"].transport_summary
+        == "http: ${API_BASE_URL:-https://api.example.com}/mcp"
+    )
 
     transport = resolve_name("claude-code:remote-srv", start_dir=project)
     assert isinstance(transport, StreamableHttpTransport)

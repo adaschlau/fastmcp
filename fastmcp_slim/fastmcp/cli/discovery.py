@@ -42,6 +42,7 @@ class DiscoveredServer:
     source: str
     config: MCPServerTypes
     config_path: Path
+    _display_summary: str | None = None
 
     @property
     def qualified_name(self) -> str:
@@ -51,6 +52,8 @@ class DiscoveredServer:
     @property
     def transport_summary(self) -> str:
         """Human-readable one-liner describing the transport."""
+        if self._display_summary is not None:
+            return self._display_summary
         cfg = self.config
         if isinstance(cfg, StdioMCPServer):
             parts = [cfg.command, *cfg.args]
@@ -104,6 +107,25 @@ def _expand_claude_server_entry(entry: dict[str, Any]) -> dict[str, Any]:
     return expanded
 
 
+def _display_summary_from_entry(
+    raw_entry: dict[str, Any],
+    parsed: MCPServerTypes,
+) -> str | None:
+    """Build an unexpanded transport summary so discovery output never leaks secrets."""
+    if isinstance(parsed, StdioMCPServer) and isinstance(raw_entry.get("command"), str):
+        raw_args = raw_entry.get("args")
+        args = (
+            [a for a in raw_args if isinstance(a, str)]
+            if isinstance(raw_args, list)
+            else []
+        )
+        return f"stdio: {' '.join([raw_entry['command'], *args])}"
+    if isinstance(parsed, RemoteMCPServer) and isinstance(raw_entry.get("url"), str):
+        transport = parsed.transport or "http"
+        return f"{transport}: {raw_entry['url']}"
+    return None
+
+
 def _normalize_server_entry(entry: dict[str, Any]) -> dict[str, Any]:
     """Normalize editor-specific server config fields to MCPConfig format.
 
@@ -142,7 +164,9 @@ def _parse_mcp_servers(
             continue
 
         normalized = _normalize_server_entry(entry)
+        raw_for_display: dict[str, Any] | None = None
         if source == "claude-code":
+            raw_for_display = normalized
             normalized = _expand_claude_server_entry(normalized)
         if source == "gemini" and "url" in normalized and "transport" not in normalized:
             normalized = {
@@ -162,12 +186,19 @@ def _parse_mcp_servers(
             )
             continue
 
+        parsed_cfg = config.mcpServers[name]
+        display_summary = (
+            _display_summary_from_entry(raw_for_display, parsed_cfg)
+            if raw_for_display is not None
+            else None
+        )
         discovered.append(
             DiscoveredServer(
                 name=name,
                 source=source,
-                config=config.mcpServers[name],
+                config=parsed_cfg,
                 config_path=config_path,
+                _display_summary=display_summary,
             )
         )
 
